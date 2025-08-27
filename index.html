@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>K-Means Elbow Curve Demo</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            margin: 0;
+            background: linear-gradient(120deg, #fafdff 0%, #e7ecf3 100%);
+            min-height: 100vh;
+        }
+        header {
+            background: #2b3a67;
+            color: #fff;
+            padding: 32px 0 18px 0;
+            text-align: center;
+            box-shadow: 0 2px 8px #0001;
+            margin-bottom: 30px;
+        }
+        .container {
+            display: flex;
+            flex-direction: row;
+            gap: 48px;
+            justify-content: center;
+            align-items: flex-start;
+        }
+        .plot-area {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background: #fff;
+            border-radius: 18px;
+            box-shadow: 0 4px 24px #0002;
+            padding: 24px 28px 18px 28px;
+            min-width: 420px;
+        }
+        canvas {
+            border-radius: 12px;
+            border: 2px solid #e0e7ef;
+            margin-bottom: 10px;
+            background: #f6fafd;
+            box-shadow: 0 2px 8px #0001;
+        }
+        .label {
+            margin-top: 5px;
+            font-size: 1.13em;
+            color: #2b3a67;
+            font-weight: 500;
+        }
+        .btn {
+            margin: 18px 0 0 0;
+            padding: 10px 28px;
+            font-size: 1.1em;
+            border: none;
+            border-radius: 8px;
+            background: #4f8cff;
+            color: #fff;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 2px 8px #0001;
+            transition: background 0.2s, transform 0.1s;
+        }
+        .btn:hover {
+            background: #2b3a67;
+            transform: translateY(-2px) scale(1.04);
+        }
+        .elbow-tip {
+            color: #888;
+            font-size: 0.98em;
+            margin-top: 2px;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1 style="margin:0;font-size:2.2em;letter-spacing:0.01em;">K-Means Clustering & Elbow Method Demo</h1>
+        <div style="font-size:1.1em;opacity:0.85;margin-top:8px;">Visualize clustering and the elbow method interactively</div>
+    </header>
+    <div class="container">
+        <div class="plot-area">
+            <canvas id="scatterPlot" width="400" height="400"></canvas>
+            <div class="label">Random Points & Clusters</div>
+            <button class="btn" id="newPointsBtn">New Random Points</button>
+        </div>
+        <div class="plot-area">
+            <canvas id="elbowPlot" width="400" height="400"></canvas>
+            <div class="label">Elbow Method <span style="font-size:0.9em;">(click a point)</span></div>
+            <div class="elbow-tip">Each dot = a different number of clusters</div>
+        </div>
+    </div>
+    <script>
+        // --- Utility Functions ---
+        function randomPoints(n, width, height, margin=40) {
+            let pts = [];
+            for (let i = 0; i < n; i++) {
+                pts.push({
+                    x: Math.random() * (width - 2*margin) + margin,
+                    y: Math.random() * (height - 2*margin) + margin
+                });
+            }
+            return pts;
+        }
+
+        function euclidean(a, b) {
+            return Math.sqrt((a.x-b.x)**2 + (a.y-b.y)**2);
+        }
+
+        // --- K-Means Implementation ---
+        function kmeans(points, k, maxIter=100) {
+            // Randomly initialize centroids
+            let centroids = points.slice(0);
+            centroids = centroids.sort(() => Math.random()-0.5).slice(0, k);
+            let assignments = new Array(points.length).fill(0);
+            for (let iter = 0; iter < maxIter; iter++) {
+                // Assign points
+                for (let i = 0; i < points.length; i++) {
+                    let minDist = Infinity, minIdx = 0;
+                    for (let j = 0; j < k; j++) {
+                        let d = euclidean(points[i], centroids[j]);
+                        if (d < minDist) { minDist = d; minIdx = j; }
+                    }
+                    assignments[i] = minIdx;
+                }
+                // Update centroids
+                let newCentroids = Array.from({length: k}, () => ({x:0, y:0, count:0}));
+                for (let i = 0; i < points.length; i++) {
+                    let c = assignments[i];
+                    newCentroids[c].x += points[i].x;
+                    newCentroids[c].y += points[i].y;
+                    newCentroids[c].count++;
+                }
+                for (let j = 0; j < k; j++) {
+                    if (newCentroids[j].count > 0) {
+                        newCentroids[j].x /= newCentroids[j].count;
+                        newCentroids[j].y /= newCentroids[j].count;
+                    } else {
+                        // Reinitialize empty centroid
+                        newCentroids[j].x = Math.random() * 320 + 40;
+                        newCentroids[j].y = Math.random() * 320 + 40;
+                    }
+                }
+                // Check for convergence
+                let converged = true;
+                for (let j = 0; j < k; j++) {
+                    if (euclidean(centroids[j], newCentroids[j]) > 1e-2) {
+                        converged = false;
+                        break;
+                    }
+                }
+                centroids = newCentroids.map(c => ({x: c.x, y: c.y}));
+                if (converged) break;
+            }
+            return {assignments, centroids};
+        }
+
+        function inertia(points, assignments, centroids) {
+            let sum = 0;
+            for (let i = 0; i < points.length; i++) {
+                let c = assignments[i];
+                sum += euclidean(points[i], centroids[c])**2;
+            }
+            return sum;
+        }
+
+        // --- Drawing Functions ---
+        function drawScatter(ctx, points, assignments=null, centroids=null, k=0) {
+            ctx.clearRect(0, 0, 400, 400);
+            // Draw lines from points to centroids if clustered and k > 0
+            if (assignments && centroids && k > 0) {
+                for (let i = 0; i < points.length; i++) {
+                    ctx.save();
+                    ctx.globalAlpha = 0.25;
+                    ctx.strokeStyle = clusterColors[assignments[i] % clusterColors.length];
+                    ctx.beginPath();
+                    ctx.moveTo(points[i].x, points[i].y);
+                    ctx.lineTo(centroids[assignments[i]].x, centroids[assignments[i]].y);
+                    ctx.stroke();
+                    ctx.restore();
+                }
+            }
+            // Draw points
+            for (let i = 0; i < points.length; i++) {
+                ctx.save();
+                ctx.shadowColor = (assignments && k > 0) ? clusterColors[assignments[i] % clusterColors.length] : '#333';
+                ctx.shadowBlur = 10;
+                ctx.fillStyle = (assignments && k > 0) ? clusterColors[assignments[i] % clusterColors.length] : '#333';
+                ctx.beginPath();
+                ctx.arc(points[i].x, points[i].y, 8, 0, 2*Math.PI);
+                ctx.fill();
+                ctx.restore();
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(points[i].x, points[i].y, 8, 0, 2*Math.PI);
+                ctx.stroke();
+            }
+            // Draw centroids
+            if (centroids && k > 0) {
+                for (let j = 0; j < centroids.length; j++) {
+                    ctx.save();
+                    ctx.shadowColor = clusterColors[j % clusterColors.length];
+                    ctx.shadowBlur = 16;
+                    ctx.fillStyle = clusterColors[j % clusterColors.length];
+                    ctx.beginPath();
+                    ctx.arc(centroids[j].x, centroids[j].y, 13, 0, 2*Math.PI);
+                    ctx.fill();
+                    ctx.restore();
+                    ctx.strokeStyle = '#2b3a67';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(centroids[j].x, centroids[j].y, 13, 0, 2*Math.PI);
+                    ctx.stroke();
+                }
+            }
+        }
+
+        function drawElbow(ctx, inertias, selectedK) {
+            ctx.clearRect(0, 0, 400, 400);
+            // Draw axes
+            ctx.save();
+            ctx.strokeStyle = '#b0b8c9';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(40, 360); ctx.lineTo(360, 360); // x axis
+            ctx.moveTo(40, 360); ctx.lineTo(40, 40);   // y axis
+            ctx.stroke();
+            ctx.restore();
+            // Draw line
+            ctx.save();
+            ctx.strokeStyle = '#4f8cff';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            for (let i = 0; i < inertias.length; i++) {
+                let x = 40 + (i/(inertias.length-1))*320;
+                let y = 360 - ((inertias[i]-inertias[inertias.length-1])/(inertias[0]-inertias[inertias.length-1]+1e-6))*320;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+            ctx.restore();
+            // Draw points
+            for (let i = 0; i < inertias.length; i++) {
+                let x = 40 + (i/(inertias.length-1))*320;
+                let y = 360 - ((inertias[i]-inertias[inertias.length-1])/(inertias[0]-inertias[inertias.length-1]+1e-6))*320;
+                ctx.save();
+                ctx.shadowColor = (i+1) === selectedK ? '#ff6600' : '#4f8cff';
+                ctx.shadowBlur = (i+1) === selectedK ? 16 : 8;
+                ctx.beginPath();
+                ctx.arc(x, y, 12, 0, 2*Math.PI);
+                ctx.fillStyle = (i+1) === selectedK ? '#ff6600' : '#fff';
+                ctx.fill();
+                ctx.restore();
+                ctx.strokeStyle = (i+1) === selectedK ? '#ff6600' : '#4f8cff';
+                ctx.lineWidth = (i+1) === selectedK ? 4 : 2;
+                ctx.beginPath();
+                ctx.arc(x, y, 12, 0, 2*Math.PI);
+                ctx.stroke();
+                // Draw k label
+                ctx.fillStyle = (i+1) === selectedK ? '#ff6600' : '#2b3a67';
+                ctx.font = 'bold 15px Segoe UI, Arial';
+                ctx.fillText(i+1, x-5, y-16);
+            }
+        }
+
+        // --- Main Logic ---
+        const scatter = document.getElementById('scatterPlot');
+        const elbow = document.getElementById('elbowPlot');
+        const scatterCtx = scatter.getContext('2d');
+        const elbowCtx = elbow.getContext('2d');
+        const clusterColors = [
+            '#e41a1c','#377eb8','#4daf4a','#984ea3','#ff7f00',
+            '#ffff33','#a65628','#f781bf','#999999','#00bfae','#ffb347'
+        ];
+
+        let numPoints, points, maxK, inertias, clusterings, selectedK;
+        let clustersActive = false;
+
+        function generateNewData() {
+            numPoints = Math.floor(Math.random()*20) + 20; // 20-39 points
+            points = randomPoints(numPoints, 400, 400);
+            maxK = Math.min(9, Math.floor(numPoints/2));
+            inertias = [];
+            clusterings = [];
+            for (let k = 1; k <= maxK; k++) {
+                let {assignments, centroids} = kmeans(points, k);
+                clusterings.push({assignments, centroids});
+                inertias.push(inertia(points, assignments, centroids));
+            }
+            selectedK = 1;
+            clustersActive = false;
+        }
+
+        function update() {
+            if (clustersActive) {
+                drawScatter(scatterCtx, points, clusterings[selectedK-1].assignments, clusterings[selectedK-1].centroids, selectedK);
+            } else {
+                drawScatter(scatterCtx, points, null, null, 0);
+            }
+            drawElbow(elbowCtx, inertias, clustersActive ? selectedK : 0);
+        }
+
+        // Initial plot
+        generateNewData();
+        update();
+
+        // --- Elbow plot click handler ---
+        elbow.addEventListener('click', function(evt) {
+            let rect = elbow.getBoundingClientRect();
+            let x = evt.clientX - rect.left;
+            let y = evt.clientY - rect.top;
+            for (let i = 0; i < inertias.length; i++) {
+                let px = 40 + (i/(inertias.length-1))*320;
+                let py = 360 - ((inertias[i]-inertias[inertias.length-1])/(inertias[0]-inertias[inertias.length-1]+1e-6))*320;
+                if ((x-px)**2 + (y-py)**2 < 144) {
+                    selectedK = i+1;
+                    clustersActive = true;
+                    update();
+                    break;
+                }
+            }
+        });
+
+        // --- New random points button handler ---
+        document.getElementById('newPointsBtn').addEventListener('click', function() {
+            generateNewData();
+            update();
+        });
+    </script>
+</body>
+</html>
